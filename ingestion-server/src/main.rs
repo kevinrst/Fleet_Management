@@ -13,6 +13,7 @@ mod grpc;
 mod metrics;
 mod pb;
 mod state;
+mod telemetry;
 mod vehicle_registry;
 
 use std::sync::Arc;
@@ -28,6 +29,8 @@ use crate::metrics::{prometheus::Metrics, prometheus_server::MetricsServer};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let tracer_provider = telemetry::init()?;
+
     let addr = "0.0.0.0:50051".parse()?;
     let metrics_addr = "0.0.0.0:9090".parse()?;
 
@@ -46,7 +49,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let metrics_server = MetricsServer::new(metrics.clone());
     let metrics_handle = tokio::spawn(async move {
         if let Err(e) = metrics_server.run(metrics_addr).await {
-            println!("Metrics server error: {}", e);
+            tracing::error!(error = %e, "metrics server stopped");
         }
     });
 
@@ -56,15 +59,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let shutdown_tx_clone = shutdown_tx.clone();
     tokio::spawn(async move {
         if let Err(e) = signal::ctrl_c().await {
-            println!("Failed to listen for Ctrl-C: {}", e);
+            tracing::error!(error = %e, "failed to listen for Ctrl-C");
             return;
         }
         if let Err(e) = shutdown_tx_clone.send(()) {
-            println!("Failed to send shutdown signal: {}", e);
+            tracing::error!(error = %e, "failed to send shutdown signal");
         }
     });
 
-    println!("Server running on port: {}", addr);
+    tracing::info!(%addr, "gRPC server listening");
 
     Server::builder()
         .add_service(VehicleTelemetryServiceServer::new(vehicle_service))
@@ -72,13 +75,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .add_service(MetricsServiceServer::new(metrics_service))
         .serve_with_shutdown(addr, async {
             let _ = shutdown_rx.recv().await;
-            println!("Shutdown signal received");
+            tracing::info!("shutdown signal received");
         })
         .await?;
 
     // Cleanup
     registry.shutdown().await;
     metrics_handle.abort();
+    if let Err(e) = tracer_provider.shutdown() {
+        tracing::warn!(error = %e, "tracer provider did not shut down cleanly");
+    }
 
     Ok(())
 }

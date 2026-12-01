@@ -8,11 +8,16 @@ tonic = "0.14.2"
 tonic-prost = "0.14.2"
 tokio = {version = "1.47.1", features = ["full"]}
 tokio-stream = "0.1.17"
-dotenv = "0.15.0"
 prost = "0.14.1"
 thiserror = "2.0.18"
 prometheus = "0.14.0"
 axum = "0.8.9"
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json"] }
+opentelemetry = { version = "0.33.1", features = ["trace"] }
+opentelemetry_sdk = { version = "0.33.1", features = ["trace", "rt-tokio"] }
+opentelemetry-otlp = { version = "0.33.1", features = ["grpc-tonic"] }
+tracing-opentelemetry = "0.34.0"
 
 [build-dependencies]
 tonic-prost-build = "0.14.2"

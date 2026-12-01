@@ -1,0 +1,51 @@
+groups:
+  - name: fleet
+    rules:
+      - alert: IngestionDown
+        expr: up{job="ingestion"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Ingestion server is unreachable"
+          description: "Prometheus has not scraped the ingestion server for 1 minute."
+
+      - alert: ControlApiDown
+        expr: up{job="control-api"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Control API is unreachable"
+          description: "Prometheus has not scraped the control API for 1 minute."
+
+      - alert: HighCommandErrorRate
+        expr: |
+          rate(fleet_command_errors_total[5m])
+            > 0.25 * (rate(fleet_commands_sent_total[5m]) + rate(fleet_command_errors_total[5m]))
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "More than a quarter of control commands are failing"
+          description: "Command error ratio has been above 25% for 5 minutes."
+
+      - alert: TelemetryStalled
+        expr: fleet_active_connections > 0 and rate(fleet_telemetry_received_total[2m]) == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Vehicles are connected but telemetry stopped"
+          description: "At least one vehicle is connected but no telemetry arrived for 2 minutes."
+
+      - alert: HighHttp5xxRate
+        expr: |
+          sum by (route) (rate(http_requests_total{code=~"5.."}[5m]))
+            > 0.1 * sum by (route) (rate(http_requests_total[5m]))
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Control API is serving 5xx responses"
+          description: "Route {{ $labels.route }} has returned 5xx for over 10% of requests for 5 minutes."

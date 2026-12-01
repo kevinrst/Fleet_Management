@@ -7,6 +7,7 @@ import (
 	"github.com/kevinrst/control-api/proto/controlpb"
 	"github.com/kevinrst/control-api/proto/metricspb"
 	"github.com/kevinrst/control-api/types"
+	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 )
@@ -17,7 +18,11 @@ type Client struct {
 }
 
 func NewIngestionClient(addr string) (*Client, error) {
-	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(addr,
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		// Propagates the caller's trace context into the gRPC metadata.
+		grpc.WithStatsHandler(otelgrpc.NewClientHandler()),
+	)
 	if err != nil {
 		return nil, err
 	}

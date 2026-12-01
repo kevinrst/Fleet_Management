@@ -33,10 +33,13 @@ Built to explore distributed systems, gRPC streaming, and async backends using *
 ### Metrics Streaming via SSE
 - HTTP clients receive live fleet updates via Server-Sent Events (SSE).
 
-### Prometheus & Grafana Monitoring
-- **Real-time monitoring** of connections, telemetry processing, and command routing
-- **Grafana-ready** metrics for dashboard visualization
-- **Production-grade** monitoring with histograms and counters
+### Observability
+- **Metrics** from both services: Prometheus histograms and counters (ingestion + control API)
+- **Structured logging**: key/value logs; every control-api request line carries `request_id` and `trace_id`
+- **Distributed tracing**: OpenTelemetry → Jaeger, one waterfall across HTTP → gRPC
+- **Alerting**: Prometheus rules + Alertmanager covering dead services, stalled telemetry and command failures
+- **Dashboards as code**: the Grafana dashboard is provisioned from the repo, not hand-built in the UI
+- **Health endpoints**: `GET /health` on every service
 
 ### Graceful Shutdown
 - **Clean server termination** with proper connection draining
@@ -98,7 +101,7 @@ To start the vehicle simulator (also written in Go), execute the following comma
 go run main.go
 ```
 
-### 5. Monitor with Prometheus & Grafana (Optional)
+### 5. Monitor with Prometheus, Grafana, Jaeger & Alertmanager
 
 ```bash
 docker-compose up -d
@@ -107,4 +110,10 @@ docker-compose up -d
 Access the dashboards:
 - **Prometheus**: http://localhost:9091
 - **Grafana**: http://localhost:3000 (admin/admin)
+- **Jaeger** (traces): http://localhost:16686
+- **Alertmanager**: http://localhost:9093
+
+Traces are exported over OTLP/gRPC to `localhost:4317`. The exporter fails
+softly: with Jaeger down the services still run, they just stop producing traces.
+Set `RUST_LOG` to change the ingestion log level (defaults to `info`).
 

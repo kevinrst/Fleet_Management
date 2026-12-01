@@ -26,7 +26,7 @@ impl MetricsServer {
     }
 
     pub async fn run(self, addr: String) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        println!("Metrics running on port: {}", addr);
+        tracing::info!(%addr, "metrics server listening");
 
         let listener = tokio::net::TcpListener::bind(addr).await?;
         axum::serve(listener, self.router()).await?;

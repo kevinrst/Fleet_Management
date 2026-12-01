@@ -53,7 +53,7 @@ impl VehicleTelemetryService for VehicleTelemetryServiceImpl {
 
                 if vehicle_id.is_none() {
                     if let Err(e) = registry.register(vid, tx.clone()).await {
-                        println!("failed to register vehicle {}: {}", vid, e);
+                        tracing::warn!(vehicle_id = vid, error = %e, "failed to register vehicle");
                         metrics.connection_errors.inc();
                         continue;
                     }

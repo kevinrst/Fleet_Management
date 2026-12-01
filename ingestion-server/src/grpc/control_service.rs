@@ -1,6 +1,8 @@
 use std::sync::Arc;
 use std::time::Instant;
 
+use tracing_opentelemetry::OpenTelemetrySpanExt;
+
 use crate::metrics::prometheus::Metrics;
 use crate::pb::control::{
     SendCommandRequest, SendCommandResponse, control_service_server::ControlService,
@@ -27,7 +29,16 @@ impl ControlService for ControlServiceImpl {
         request: Request<SendCommandRequest>,
     ) -> Result<Response<SendCommandResponse>, Status> {
         let start_time = Instant::now();
+
+        let parent = crate::telemetry::parent_context(request.metadata());
         let req = request.into_inner();
+
+        // Join the caller's trace
+        let span = tracing::info_span!("control.send_command", vehicle_id = req.vehicle_id);
+        if let Err(e) = span.set_parent(parent) {
+            tracing::warn!(error = %e, "could not join incoming trace");
+        }
+        let _guard = span.enter();
 
         let vehicle_id = req.vehicle_id;
 

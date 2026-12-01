@@ -49,7 +49,7 @@ impl VehicleRegistry {
     }
 
     pub async fn shutdown(&self) {
-        println!("Shutting down vehicle registry...");
+        tracing::info!("shutting down vehicle registry");
 
         let senders: Vec<_> = {
             let mut registry = self.inner.write().await;
@@ -66,6 +66,6 @@ impl VehicleRegistry {
         }
         set.join_all().await;
 
-        println!("Vehicle registry shutdown complete");
+        tracing::info!("vehicle registry shutdown complete");
     }
 }

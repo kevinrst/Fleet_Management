@@ -87,3 +87,51 @@ impl MetricsAggregator {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::vehicle_state::VehicleState;
+
+    fn state(speed: f32, battery: u32, temp: f32, age: Duration) -> VehicleState {
+        VehicleState {
+            lat: 0.0,
+            lon: 0.0,
+            speed_kmh: speed,
+            battery,
+            engine_temp: temp,
+            last_telemetry_ms: 0,
+            last_seen: Instant::now() - age,
+        }
+    }
+
+    #[tokio::test]
+    async fn classifies_active_offline_and_low_battery() {
+        let store = StateStore::new();
+        store.upsert(1, state(50.0, 80, 90.0, Duration::ZERO)).await;
+        store
+            .upsert(2, state(100.0, 5, 100.0, Duration::ZERO))
+            .await;
+        store
+            .upsert(3, state(60.0, 50, 80.0, Duration::from_secs(60)))
+            .await;
+
+        let m = MetricsAggregator::new(store).compute().await;
+
+        assert_eq!(m.active_vehicles, 2);
+        assert_eq!(m.offline_vehicles, 1);
+        assert_eq!(m.low_battery_vehicles, 1);
+        assert!((m.avg_speed_kmh - 75.0).abs() < 0.001);
+        assert!((m.avg_engine_temp_c - 95.0).abs() < 0.001);
+    }
+
+    #[tokio::test]
+    async fn empty_store_reports_zero_averages() {
+        let m = MetricsAggregator::new(StateStore::new()).compute().await;
+
+        assert_eq!(m.active_vehicles, 0);
+        assert_eq!(m.offline_vehicles, 0);
+        assert_eq!(m.avg_speed_kmh, 0.0);
+        assert_eq!(m.avg_engine_temp_c, 0.0);
+    }
+}

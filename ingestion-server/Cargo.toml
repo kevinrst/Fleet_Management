@@ -7,7 +7,7 @@ edition = "2024"
 tonic = "0.14.2"
 tonic-prost = "0.14.2"
 tokio = {version = "1.47.1", features = ["full"]}
-tokio-stream = "0.1.17"
+tokio-stream = { version = "0.1.17", features = ["net"] }
 prost = "0.14.1"
 thiserror = "2.0.18"
 prometheus = "0.14.0"

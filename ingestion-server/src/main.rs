@@ -16,6 +16,9 @@ mod state;
 mod telemetry;
 mod vehicle_registry;
 
+#[cfg(test)]
+mod integration_test;
+
 use std::sync::Arc;
 
 use grpc::{

@@ -23,7 +23,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     // Compile using tonic-build
     tonic_prost_build::configure()
         .build_server(true)
-        .build_client(false)
+        .build_client(true)
         .compile_protos(&protos, &[proto_dir])
         .map_err(|e| {
             eprintln!("Failed to compile protobufs: {e}");

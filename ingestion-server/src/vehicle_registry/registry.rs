@@ -69,3 +69,53 @@ impl VehicleRegistry {
         tracing::info!("vehicle registry shutdown complete");
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pb::vehicle::Type;
+
+    fn ping() -> Command {
+        Command {
+            r#type: Type::Ping as i32,
+            value: 7,
+        }
+    }
+
+    #[tokio::test]
+    async fn register_send_unregister_roundtrip() {
+        let registry = VehicleRegistry::new();
+        let (tx, mut rx) = mpsc::channel(8);
+
+        registry.register(42, tx).await.unwrap();
+        registry.send_command(42, ping()).await.unwrap();
+
+        let cmd = rx.recv().await.unwrap().unwrap();
+        assert_eq!(cmd.r#type, Type::Ping as i32);
+        assert_eq!(cmd.value, 7);
+
+        registry.unregister(42).await;
+        assert!(registry.send_command(42, ping()).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn rejects_duplicate_registration() {
+        let registry = VehicleRegistry::new();
+        let (tx1, _rx1) = mpsc::channel(8);
+        let (tx2, _rx2) = mpsc::channel(8);
+
+        registry.register(42, tx1).await.unwrap();
+        let err = registry.register(42, tx2).await.unwrap_err();
+
+        assert!(matches!(err, IngestionError::VehicleAlreadyConnected(42)));
+    }
+
+    #[tokio::test]
+    async fn unknown_vehicle_is_not_found() {
+        let registry = VehicleRegistry::new();
+
+        let err = registry.send_command(42, ping()).await.unwrap_err();
+
+        assert_eq!(Status::from(err).code(), tonic::Code::NotFound);
+    }
+}

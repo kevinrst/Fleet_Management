@@ -40,7 +40,7 @@ impl VehicleRegistry {
         let map = self.inner.read().await;
         let sender = map
             .get(&vehicle_id)
-            .ok_or_else(|| IngestionError::VehicleNotFound(vehicle_id))?;
+            .ok_or(IngestionError::VehicleNotFound(vehicle_id))?;
 
         sender
             .send(Ok(cmd))

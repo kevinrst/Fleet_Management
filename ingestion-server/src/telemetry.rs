@@ -21,17 +21,13 @@ pub fn init() -> Result<SdkTracerProvider, Box<dyn std::error::Error>> {
         .build();
 
     tracing_subscriber::registry()
-        .with(
-            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
-        )
+        .with(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")))
         .with(tracing_subscriber::fmt::layer())
-        .with(tracing_opentelemetry::layer().with_tracer(
-            provider.tracer("ingestion-server"),
-        ))
+        .with(tracing_opentelemetry::layer().with_tracer(provider.tracer("ingestion-server")))
         .init();
 
     // Global reference keeps the batch exporter running after init returns.
-    let _ = global::set_tracer_provider(provider.clone());
+    global::set_tracer_provider(provider.clone());
 
     Ok(provider)
 }

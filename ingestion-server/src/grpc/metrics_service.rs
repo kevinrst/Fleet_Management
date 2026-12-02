@@ -4,9 +4,7 @@ use tonic::{Request, Response, Status};
 
 use crate::metrics::metrics_aggregator::MetricsAggregator;
 use crate::pb;
-use crate::pb::metrics::{
-    FleetMetrics, FleetVehicles, metrics_service_server::MetricsService,
-};
+use crate::pb::metrics::{FleetMetrics, FleetVehicles, metrics_service_server::MetricsService};
 
 pub struct MetricsServiceImpl {
     aggregator: MetricsAggregator,

@@ -64,7 +64,9 @@ func (c *Client) StreamFleetVehicles(ctx context.Context) (metricspb.MetricsServ
 
 // Router fans commands out to every ingestion node and merges their streams back.
 type Router struct {
-	nodes []*Client
+	nodes    []*Client
+	metrics  shared[*metricspb.FleetMetrics]
+	vehicles shared[*metricspb.FleetVehicles]
 }
 
 func NewRouter(addrs []string) (*Router, error) {
@@ -105,16 +107,24 @@ func (r *Router) SendCommand(vehicleID uint32, cmd types.CommandRequest, ctx con
 	return notFound
 }
 
+// MergedMetrics subscribes one client to the shared merge of every node's metrics.
 func (r *Router) MergedMetrics(ctx context.Context) <-chan *metricspb.FleetMetrics {
-	return fanIn(ctx, r.nodes, func(c *Client) (recv[*metricspb.FleetMetrics], error) {
-		return c.Stream(ctx)
-	}, mergeMetrics)
+	return r.metrics.subscribe(ctx, func() <-chan *metricspb.FleetMetrics {
+		bg := context.Background()
+		return fanIn(bg, r.nodes, func(c *Client) (recv[*metricspb.FleetMetrics], error) {
+			return c.Stream(bg)
+		}, mergeMetrics)
+	})
 }
 
+// MergedVehicles subscribes one client to the shared merge of every node's vehicles.
 func (r *Router) MergedVehicles(ctx context.Context) <-chan *metricspb.FleetVehicles {
-	return fanIn(ctx, r.nodes, func(c *Client) (recv[*metricspb.FleetVehicles], error) {
-		return c.StreamFleetVehicles(ctx)
-	}, mergeVehicles)
+	return r.vehicles.subscribe(ctx, func() <-chan *metricspb.FleetVehicles {
+		bg := context.Background()
+		return fanIn(bg, r.nodes, func(c *Client) (recv[*metricspb.FleetVehicles], error) {
+			return c.StreamFleetVehicles(bg)
+		}, mergeVehicles)
+	})
 }
 
 type recv[T any] interface {
@@ -172,6 +182,60 @@ func fanIn[T any](ctx context.Context, nodes []*Client, open func(*Client) (recv
 	}()
 
 	return out
+}
+
+// shared fans one node-level stream out to every connected client, so N
+// dashboards cost one fan-in instead of N.
+type shared[T any] struct {
+	once sync.Once
+	mu   sync.Mutex
+	subs map[chan T]struct{}
+}
+
+// subscribe returns merged updates for one client, starting the fan-in on the
+// first subscriber. The channel closes when ctx is done.
+func (s *shared[T]) subscribe(ctx context.Context, start func() <-chan T) <-chan T {
+	ch := make(chan T, 1)
+	s.mu.Lock()
+	if s.subs == nil {
+		s.subs = make(map[chan T]struct{})
+	}
+	s.subs[ch] = struct{}{}
+	s.mu.Unlock()
+
+	s.once.Do(func() {
+		go func() {
+			for v := range start() {
+				s.publish(v)
+			}
+		}()
+	})
+
+	go func() {
+		<-ctx.Done()
+		s.mu.Lock()
+		delete(s.subs, ch)
+		close(ch)
+		s.mu.Unlock()
+	}()
+	return ch
+}
+
+// publish sends v to every client, keeping only the newest update for slow ones.
+func (s *shared[T]) publish(v T) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for ch := range s.subs {
+		select {
+		case ch <- v:
+		default:
+			select {
+			case <-ch:
+			default:
+			}
+			ch <- v
+		}
+	}
 }
 
 // mergeMetrics sums the counters and weights averages by active vehicles.

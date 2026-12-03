@@ -36,4 +36,5 @@ func (f *Fleet) Start(batchSize int) {
 	}
 
 	log.Printf("Started %d vehicle simulators", f.VehicleCount)
+	wg.Wait()
 }

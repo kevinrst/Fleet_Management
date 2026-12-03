@@ -4,6 +4,7 @@ import (
 	"context"
 	"net"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -67,9 +68,11 @@ type stubMetrics struct {
 	vehicles *metricspb.FleetVehicles
 	interval time.Duration // 0: single send then the stream ends
 	hold     time.Duration // keep the stream open this long after a single send
+	streams  atomic.Int32  // metric streams opened against this stub
 }
 
 func (s *stubMetrics) StreamFleetMetrics(_ *metricspb.Empty, stream metricspb.MetricsService_StreamFleetMetricsServer) error {
+	s.streams.Add(1)
 	if s.fleet == nil {
 		return nil
 	}
@@ -201,6 +204,45 @@ func TestFanInDropsNodeThatStopsSending(t *testing.T) {
 		case <-deadline:
 			t.Fatalf("sawBoth=%v: dead node's snapshot was never dropped", sawBoth)
 		}
+	}
+}
+
+// Every subscriber shares one fan-in instead of opening its own streams.
+func TestFanInSharedAcrossSubscribers(t *testing.T) {
+	stub := &stubMetrics{
+		fleet:    &metricspb.FleetMetrics{ActiveVehicles: 400},
+		interval: 10 * time.Millisecond,
+	}
+	addr := startMetricsStub(t, stub)
+
+	router, err := NewRouter([]string{addr})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	recv400 := func(ch <-chan *metricspb.FleetMetrics) {
+		t.Helper()
+		deadline := time.After(3 * time.Second)
+		for {
+			select {
+			case m := <-ch:
+				if m.ActiveVehicles == 400 {
+					return
+				}
+			case <-deadline:
+				t.Fatal("subscriber never received merged metrics")
+			}
+		}
+	}
+
+	recv400(router.MergedMetrics(ctx))
+	recv400(router.MergedMetrics(ctx))
+
+	if got := stub.streams.Load(); got != 1 {
+		t.Errorf("node served %d metric streams, want 1 shared stream", got)
 	}
 }
 

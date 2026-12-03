@@ -334,9 +334,8 @@ CI runs the same on every push to `main`.
 - **Single control-api instance** — no replicas, so it's a single point of
   failure for dashboards and commands.
 - **Simulator quirks**: vehicle batteries drain and the fleet silently
-  attritions in minutes, and `main` deadlocks (`select {}`) once the fleet is
-  empty instead of exiting cleanly. Both are pre-existing simulator issues,
-  not platform issues.
+  attritions in minutes — a pre-existing simulator issue, not a platform
+  issue.
 - **No auth** — nothing stops a client from posting commands; fine for a
   demo, not for production.
 

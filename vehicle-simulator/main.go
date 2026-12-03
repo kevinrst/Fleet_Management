@@ -14,8 +14,6 @@ func main() {
 
 	f := fleet.NewFleet(1000, nodes)
 	f.Start(10)
-
-	select {}
 }
 
 // parseNodes splits a comma-separated "host:port,host:port" list.

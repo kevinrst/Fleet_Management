@@ -48,6 +48,30 @@ services:
       - "4317:4317"
       - "4318:4318"
 
+  ingestion-1:
+    build:
+      context: .
+      dockerfile: ingestion-server/Dockerfile
+    container_name: ingestion-1
+    restart: unless-stopped
+    environment:
+      - OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://jaeger:4317
+    ports:
+      - "50051:50051"
+      - "9090:9090"
+
+  ingestion-2:
+    build:
+      context: .
+      dockerfile: ingestion-server/Dockerfile
+    container_name: ingestion-2
+    restart: unless-stopped
+    environment:
+      - OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://jaeger:4317
+    ports:
+      - "50052:50051"
+      - "9092:9090"
+
 volumes:
   prometheus_data:
   grafana_data:

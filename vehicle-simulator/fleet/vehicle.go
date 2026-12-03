@@ -3,6 +3,7 @@ package fleet
 import (
 	"log"
 	"math/rand/v2"
+	"sync"
 	"time"
 )
 
@@ -14,11 +15,12 @@ type Vehicle struct {
 	EngineTemp     float64
 	UpdateInterval time.Duration
 
-	running bool
-	stream  Stream
+	stop   chan struct{}
+	once   sync.Once
+	stream Stream
 }
 
-func StartVehicle(id int, addr string) {
+func StartVehicle(id int, nodes []string) {
 	v := &Vehicle{
 		ID:             uint32(id),
 		Lat:            37.7749 + rand.Float64()*0.1,
@@ -27,17 +29,61 @@ func StartVehicle(id int, addr string) {
 		Battery:        100,
 		EngineTemp:     60 + rand.Float64()*10,
 		UpdateInterval: 500 * time.Millisecond,
-		running:        true,
+		stop:           make(chan struct{}),
 	}
 
-	stream, err := connectVehicleStream(addr)
-	if err != nil {
-		log.Printf("veh %d failed to connect: %v", id, err)
-		return
+	attempt := 0
+	for {
+		stream, node, err := connectAny(v.ID, nodes)
+		if err != nil {
+			attempt++
+			log.Printf("veh %d: connect failed (attempt %d): %v", id, attempt, err)
+			time.Sleep(backoff(attempt))
+			continue
+		}
+		v.stream = stream
+
+		alive := v.runStream()
+		if v.stopped() {
+			return
+		}
+		if alive > 10*time.Second {
+			attempt = 0
+		}
+		attempt++
+		log.Printf("veh %d: lost %s after %s, reconnecting (attempt %d)", id, node, alive.Round(time.Second), attempt)
+		time.Sleep(backoff(attempt))
 	}
-	v.stream = stream
+}
 
-	go v.commandLoop()
+func (v *Vehicle) runStream() time.Duration {
+	start := time.Now()
+	done := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() { defer wg.Done(); v.commandLoop() }()
+	go func() { defer wg.Done(); v.telemetryLoop() }()
+	go func() { wg.Wait(); close(done) }()
 
-	v.telemetryLoop()
+	defer v.stream.Close()
+	select {
+	case <-v.stop:
+		v.stream.Close()
+		<-done
+	case <-done:
+	}
+	return time.Since(start)
+}
+
+func (v *Vehicle) shutdown() {
+	v.once.Do(func() { close(v.stop) })
+}
+
+func (v *Vehicle) stopped() bool {
+	select {
+	case <-v.stop:
+		return true
+	default:
+		return false
+	}
 }

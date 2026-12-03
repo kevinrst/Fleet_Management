@@ -8,20 +8,22 @@ import (
 )
 
 func (v *Vehicle) commandLoop() {
-	for v.running {
+	for {
+		select {
+		case <-v.stop:
+			return
+		default:
+		}
+
 		cmd, err := v.stream.Recv()
 		if err != nil {
-			log.Printf("[veh %d] command stream closed: %v", v.ID, err)
-			v.running = false
-			v.stream.Close()
 			return
 		}
 
 		switch cmd.Type {
 		case vehiclepb.Type_SHUTDOWN:
 			log.Printf("[veh %d] received SHUTDOWN", v.ID)
-			v.running = false
-			v.stream.Close()
+			v.shutdown()
 			return
 
 		case vehiclepb.Type_UPDATE_RATE:

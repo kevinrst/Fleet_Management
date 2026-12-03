@@ -2,6 +2,8 @@ package fleet
 
 import (
 	"context"
+	"errors"
+	"sync"
 
 	"github.com/kevinrst/vehicle-simulator/proto/vehiclepb"
 	"google.golang.org/grpc"
@@ -16,6 +18,8 @@ type Stream interface {
 
 type VehicleStream struct {
 	stream vehiclepb.VehicleTelemetryService_StreamTelemetryClient
+	conn   *grpc.ClientConn
+	once   sync.Once
 }
 
 func (s *VehicleStream) Send(t *vehiclepb.Telemetry) error {
@@ -26,8 +30,14 @@ func (s *VehicleStream) Recv() (*vehiclepb.Command, error) {
 	return s.stream.Recv()
 }
 
+// Close ends the stream and drops the connection so the server unregisters promptly.
 func (s *VehicleStream) Close() error {
-	return s.stream.CloseSend()
+	var err error
+	s.once.Do(func() {
+		s.stream.CloseSend()
+		err = s.conn.Close()
+	})
+	return err
 }
 
 func connectVehicleStream(addr string) (Stream, error) {
@@ -36,11 +46,28 @@ func connectVehicleStream(addr string) (Stream, error) {
 		return nil, err
 	}
 
-	client := vehiclepb.NewVehicleTelemetryServiceClient(conn)
-	stream, err := client.StreamTelemetry(context.Background())
+	stream, err := vehiclepb.NewVehicleTelemetryServiceClient(conn).StreamTelemetry(context.Background())
 	if err != nil {
+		conn.Close()
 		return nil, err
 	}
 
-	return &VehicleStream{stream}, nil
+	return &VehicleStream{stream: stream, conn: conn}, nil
+}
+
+// connectAny tries nodes in rendezvous-hash order until one accepts the vehicle.
+func connectAny(id uint32, nodes []string) (Stream, string, error) {
+	if len(nodes) == 0 {
+		return nil, "", errors.New("no ingestion nodes configured")
+	}
+
+	var errs []error
+	for _, addr := range preferredOrder(id, nodes) {
+		s, err := connectVehicleStream(addr)
+		if err == nil {
+			return s, addr, nil
+		}
+		errs = append(errs, err)
+	}
+	return nil, "", errors.Join(errs...)
 }

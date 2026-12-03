@@ -12,19 +12,25 @@ import (
 	"github.com/kevinrst/control-api/proto/controlpb"
 	"github.com/labstack/echo/v4"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 type stubControl struct {
 	controlpb.UnimplementedControlServiceServer
-	req *controlpb.SendCommandRequest
+	req      *controlpb.SendCommandRequest
+	notFound bool
 }
 
 func (s *stubControl) SendCommand(_ context.Context, req *controlpb.SendCommandRequest) (*controlpb.SendCommandResponse, error) {
+	if s.notFound {
+		return nil, status.Error(codes.NotFound, "vehicle not found")
+	}
 	s.req = req
 	return &controlpb.SendCommandResponse{Success: true, Message: "command sent"}, nil
 }
 
-func startStub(t *testing.T) (*stubControl, string) {
+func startStub(t *testing.T, stub *stubControl) string {
 	t.Helper()
 
 	lis, err := net.Listen("tcp", "127.0.0.1:0")
@@ -32,13 +38,22 @@ func startStub(t *testing.T) (*stubControl, string) {
 		t.Fatal(err)
 	}
 
-	stub := &stubControl{}
 	srv := grpc.NewServer()
 	controlpb.RegisterControlServiceServer(srv, stub)
 	go srv.Serve(lis)
 	t.Cleanup(srv.Stop)
 
-	return stub, lis.Addr().String()
+	return lis.Addr().String()
+}
+
+func newRouter(t *testing.T, addrs ...string) *ingestion.Router {
+	t.Helper()
+
+	r, err := ingestion.NewRouter(addrs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
 }
 
 func newRequest(id, body string) (*httptest.ResponseRecorder, echo.Context) {
@@ -53,15 +68,12 @@ func newRequest(id, body string) (*httptest.ResponseRecorder, echo.Context) {
 }
 
 func TestSendCommand(t *testing.T) {
-	stub, addr := startStub(t)
-
-	client, err := ingestion.NewIngestionClient(addr)
-	if err != nil {
-		t.Fatal(err)
-	}
+	stub := &stubControl{}
+	addr := startStub(t, stub)
+	handler := NewHandler(newRouter(t, addr))
 
 	rec, c := newRequest("42", `{"type":"PING","value":7}`)
-	if err := NewHandler(client).SendCommand(c); err != nil {
+	if err := handler.SendCommand(c); err != nil {
 		t.Fatalf("handler returned error: %v", err)
 	}
 	if rec.Code != http.StatusOK {
@@ -82,13 +94,8 @@ func TestSendCommand(t *testing.T) {
 }
 
 func TestSendCommandRejectsInvalidRequests(t *testing.T) {
-	_, addr := startStub(t)
-
-	client, err := ingestion.NewIngestionClient(addr)
-	if err != nil {
-		t.Fatal(err)
-	}
-	handler := NewHandler(client)
+	addr := startStub(t, &stubControl{})
+	handler := NewHandler(newRouter(t, addr))
 
 	tests := []struct {
 		name string
@@ -110,5 +117,49 @@ func TestSendCommandRejectsInvalidRequests(t *testing.T) {
 				t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
 			}
 		})
+	}
+}
+
+func TestSendCommandNotFoundWhenNoNodeHasVehicle(t *testing.T) {
+	addrA := startStub(t, &stubControl{notFound: true})
+	addrB := startStub(t, &stubControl{notFound: true})
+	handler := NewHandler(newRouter(t, addrA, addrB))
+
+	rec, c := newRequest("999", `{"type":"PING"}`)
+	if err := handler.SendCommand(c); err != nil {
+		t.Fatalf("handler returned error: %v", err)
+	}
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestSendCommandFailsOverToHealthyNode(t *testing.T) {
+	stub := &stubControl{}
+	addr := startStub(t, stub)
+	// 127.0.0.1:1 refuses connections, so the first node is always down.
+	handler := NewHandler(newRouter(t, "127.0.0.1:1", addr))
+
+	rec, c := newRequest("42", `{"type":"PING","value":7}`)
+	if err := handler.SendCommand(c); err != nil {
+		t.Fatalf("handler returned error: %v", err)
+	}
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if stub.req.GetVehicleId() != 42 {
+		t.Errorf("healthy node never received the command")
+	}
+}
+
+func TestSendCommandErrorWhenAllNodesDown(t *testing.T) {
+	handler := NewHandler(newRouter(t, "127.0.0.1:1"))
+
+	rec, c := newRequest("42", `{"type":"PING"}`)
+	if err := handler.SendCommand(c); err != nil {
+		t.Fatalf("handler returned error: %v", err)
+	}
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
 	}
 }

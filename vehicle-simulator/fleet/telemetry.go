@@ -8,11 +8,17 @@ import (
 )
 
 func (v *Vehicle) telemetryLoop() {
-	for v.running {
-		v.move()
-		t := v.generateTelemetry()
+	for {
+		select {
+		case <-v.stop:
+			return
+		default:
+		}
 
-		_ = v.stream.Send(t)
+		v.move()
+		if err := v.stream.Send(v.generateTelemetry()); err != nil {
+			return
+		}
 
 		time.Sleep(v.UpdateInterval)
 	}
@@ -40,8 +46,7 @@ func (v *Vehicle) move() {
 
 	if v.Battery < 0 {
 		v.Battery = 0
-		v.running = false
-		v.stream.Close()
+		v.shutdown()
 	}
 }
 

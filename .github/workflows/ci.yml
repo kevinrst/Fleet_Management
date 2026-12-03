@@ -26,15 +26,18 @@ jobs:
       - run: cargo test
 
   go:
+    strategy:
+      matrix:
+        module: [control-api, vehicle-simulator, fleet-tui]
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: control-api
+        working-directory: ${{ matrix.module }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version-file: control-api/go.mod
+          go-version-file: ${{ matrix.module }}/go.mod
       - name: gofmt
         run: |
           unformatted=$(gofmt -l .)

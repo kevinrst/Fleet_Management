@@ -8,11 +8,11 @@ import (
 
 type Fleet struct {
 	VehicleCount int
-	Addr         string
+	Nodes        []string
 }
 
-func NewFleet(n int, addr string) *Fleet {
-	return &Fleet{VehicleCount: n, Addr: addr}
+func NewFleet(n int, nodes []string) *Fleet {
+	return &Fleet{VehicleCount: n, Nodes: nodes}
 }
 
 func (f *Fleet) Start(batchSize int) {
@@ -26,7 +26,7 @@ func (f *Fleet) Start(batchSize int) {
 			wg.Add(1)
 			go func(id int) {
 				defer wg.Done()
-				StartVehicle(id, f.Addr)
+				StartVehicle(id, f.Nodes)
 			}(j)
 			time.Sleep(time.Millisecond * 20)
 		}

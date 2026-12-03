@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"log"
+	"os"
+	"strings"
 
 	"github.com/kevinrst/control-api/grpc"
 	"github.com/kevinrst/control-api/http"
@@ -24,12 +26,15 @@ func main() {
 		}
 	}()
 
-	ingestion, err := grpc.NewIngestionClient("localhost:50051")
+	nodes := parseNodes(os.Getenv("INGESTION_NODES"))
+	log.Printf("ingestion nodes: %v", nodes)
+
+	router, err := grpc.NewRouter(nodes)
 	if err != nil {
 		log.Fatal(err)
 	}
 
-	handler := http.NewHandler(ingestion)
+	handler := http.NewHandler(router)
 
 	e := echo.New()
 
@@ -44,4 +49,18 @@ func main() {
 	e.GET("/metrics", echo.WrapHandler(promhttp.Handler()))
 
 	e.Logger.Fatal(e.Start(":8080"))
+}
+
+// parseNodes splits a comma-separated "host:port,host:port" list.
+func parseNodes(s string) []string {
+	var nodes []string
+	for _, n := range strings.Split(s, ",") {
+		if n = strings.TrimSpace(n); n != "" {
+			nodes = append(nodes, n)
+		}
+	}
+	if len(nodes) == 0 {
+		return []string{"localhost:50051"}
+	}
+	return nodes
 }

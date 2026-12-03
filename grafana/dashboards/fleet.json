@@ -19,7 +19,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "fleet_active_connections",
+          "expr": "sum(fleet_active_connections)",
           "legendFormat": "connected",
           "datasource": { "type": "prometheus", "uid": "prometheus" }
         }
@@ -35,7 +35,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "rate(fleet_telemetry_received_total[1m])",
+          "expr": "sum(rate(fleet_telemetry_received_total[1m]))",
           "legendFormat": "msgs/s",
           "datasource": { "type": "prometheus", "uid": "prometheus" }
         }
@@ -51,13 +51,13 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "rate(fleet_commands_sent_total[1m])",
+          "expr": "sum(rate(fleet_commands_sent_total[1m]))",
           "legendFormat": "sent",
           "datasource": { "type": "prometheus", "uid": "prometheus" }
         },
         {
           "refId": "B",
-          "expr": "rate(fleet_command_errors_total[1m])",
+          "expr": "sum(rate(fleet_command_errors_total[1m]))",
           "legendFormat": "errors",
           "datasource": { "type": "prometheus", "uid": "prometheus" }
         }
@@ -73,13 +73,13 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.95, rate(fleet_telemetry_processing_seconds_bucket[5m]))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(fleet_telemetry_processing_seconds_bucket[5m])))",
           "legendFormat": "p95",
           "datasource": { "type": "prometheus", "uid": "prometheus" }
         },
         {
           "refId": "B",
-          "expr": "histogram_quantile(0.5, rate(fleet_telemetry_processing_seconds_bucket[5m]))",
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(fleet_telemetry_processing_seconds_bucket[5m])))",
           "legendFormat": "p50",
           "datasource": { "type": "prometheus", "uid": "prometheus" }
         }

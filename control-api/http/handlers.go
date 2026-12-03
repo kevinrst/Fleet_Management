@@ -2,8 +2,6 @@ package http
 
 import (
 	"encoding/json"
-	"errors"
-	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -11,14 +9,16 @@ import (
 	"github.com/kevinrst/control-api/grpc"
 	"github.com/kevinrst/control-api/types"
 	"github.com/labstack/echo/v4"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 type Handler struct {
-	client *grpc.Client
+	router *grpc.Router
 }
 
-func NewHandler(client *grpc.Client) *Handler {
-	return &Handler{client}
+func NewHandler(router *grpc.Router) *Handler {
+	return &Handler{router}
 }
 
 func (h *Handler) Health(c echo.Context) error {
@@ -46,8 +46,13 @@ func (h *Handler) SendCommand(c echo.Context) error {
 		})
 	}
 
-	err = h.client.SendCommand(uint32(vehicleID), req, c.Request().Context())
+	err = h.router.SendCommand(uint32(vehicleID), req, c.Request().Context())
 	if err != nil {
+		if status.Code(err) == codes.NotFound {
+			return c.JSON(http.StatusNotFound, echo.Map{
+				"error": "vehicle not found",
+			})
+		}
 		return c.JSON(http.StatusInternalServerError, echo.Map{
 			"error": err.Error(),
 		})
@@ -59,48 +64,15 @@ func (h *Handler) SendCommand(c echo.Context) error {
 }
 
 func (h *Handler) MetricsSSE(c echo.Context) error {
-	stream, err := h.client.Stream(c.Request().Context())
-	if err != nil {
-		return c.JSON(http.StatusInternalServerError, echo.Map{
-			"error": err.Error(),
-		})
-	}
-
-	res := c.Response()
-	res.Header().Set(echo.HeaderContentType, "text/event-stream")
-	res.Header().Set(echo.HeaderCacheControl, "no-cache")
-	res.Header().Set(echo.HeaderConnection, "keep-alive")
-	res.WriteHeader(http.StatusOK)
-
-	for {
-		metrics, err := stream.Recv()
-		if err != nil {
-			return streamEnded(c, "fleet_metrics", err)
-		}
-
-		payload, err := json.Marshal(metrics)
-		if err != nil {
-			continue
-		}
-
-		res.Write([]byte("data: "))
-		res.Write(payload)
-		res.Write([]byte("\n\n"))
-
-		if flusher, ok := res.Writer.(http.Flusher); ok {
-			flusher.Flush()
-		}
-	}
+	return streamSSE(c, "fleet_metrics", h.router.MergedMetrics(c.Request().Context()))
 }
 
 func (h *Handler) VehiclesSSE(c echo.Context) error {
-	stream, err := h.client.StreamFleetVehicles(c.Request().Context())
-	if err != nil {
-		return c.JSON(http.StatusInternalServerError, echo.Map{
-			"error": err.Error(),
-		})
-	}
+	return streamSSE(c, "fleet_vehicles", h.router.MergedVehicles(c.Request().Context()))
+}
 
+// streamSSE forwards merged fleet state until the client disconnects.
+func streamSSE[T any](c echo.Context, name string, ch <-chan T) error {
 	res := c.Response()
 	res.Header().Set(echo.HeaderContentType, "text/event-stream")
 	res.Header().Set(echo.HeaderCacheControl, "no-cache")
@@ -108,35 +80,28 @@ func (h *Handler) VehiclesSSE(c echo.Context) error {
 	res.WriteHeader(http.StatusOK)
 
 	for {
-		fleet, err := stream.Recv()
-		if err != nil {
-			return streamEnded(c, "fleet_vehicles", err)
-		}
+		select {
+		case v, ok := <-ch:
+			if !ok {
+				slog.Info("sse stream ended", "stream", name)
+				return nil
+			}
 
-		payload, err := json.Marshal(fleet)
-		if err != nil {
-			continue
-		}
+			payload, err := json.Marshal(v)
+			if err != nil {
+				continue
+			}
 
-		res.Write([]byte("data: "))
-		res.Write(payload)
-		res.Write([]byte("\n\n"))
+			res.Write([]byte("data: "))
+			res.Write(payload)
+			res.Write([]byte("\n\n"))
 
-		if flusher, ok := res.Writer.(http.Flusher); ok {
-			flusher.Flush()
+			if flusher, ok := res.Writer.(http.Flusher); ok {
+				flusher.Flush()
+			}
+		case <-c.Request().Context().Done():
+			slog.Info("sse client disconnected", "stream", name)
+			return nil
 		}
 	}
-}
-
-// Explains why an SSE stream stopped instead of returning silently.
-func streamEnded(c echo.Context, name string, err error) error {
-	switch {
-	case c.Request().Context().Err() != nil:
-		slog.Info("sse client disconnected", "stream", name)
-	case errors.Is(err, io.EOF):
-		slog.Info("sse stream ended", "stream", name)
-	default:
-		slog.Warn("sse upstream stream failed", "stream", name, "error", err)
-	}
-	return nil
 }

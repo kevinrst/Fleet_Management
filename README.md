@@ -45,6 +45,12 @@ Built to explore distributed systems, gRPC streaming, and async backends using *
 - **Clean server termination** with proper connection draining
 - **Resource cleanup** preventing memory leaks
 
+### Self-Healing Fleet
+- **Reconnect with jittered exponential backoff** when an ingestion node dies
+- **Rendezvous hashing** places each vehicle on a preferred node; a dead node only moves its own share
+- **Command fan-out**: the control API tries every node until one has the vehicle
+- **Stream fan-in**: metrics from all nodes are merged into one fleet view for SSE clients
+
 ### Multi-Language System
 - **Rust**: Ingestion and metrics server
 - **Go**: Vehicle simulator and control API
@@ -116,4 +122,43 @@ Access the dashboards:
 Traces are exported over OTLP/gRPC to `localhost:4317`. The exporter fails
 softly: with Jaeger down the services still run, they just stop producing traces.
 Set `RUST_LOG` to change the ingestion log level (defaults to `info`).
+
+---
+
+## Running with two ingestion nodes
+
+Both the control API and the simulator take a comma-separated node list:
+
+```bash
+export INGESTION_NODES=localhost:50051,localhost:50052
+```
+
+Defaults to `localhost:50051`, so the single-node flow above is unchanged.
+
+```bash
+docker compose up -d --build ingestion-1 ingestion-2
+INGESTION_NODES=localhost:50051,localhost:50052 go run ./control-api
+INGESTION_NODES=localhost:50051,localhost:50052 go run ./vehicle-simulator
+```
+
+Prometheus scrapes both containers (`ingestion-1:9090`, `ingestion-2:9090`),
+so a host-run ingestion server is not scraped.
+
+### Failover demo
+
+```bash
+docker stop ingestion-1
+```
+
+- vehicles reconnect to `ingestion-2` within the backoff window
+- commands still return 200 (fan-out skips the dead node)
+- the `IngestionDown` alert fires after 1 minute
+- the TUI keeps showing the full fleet (fan-in merges what's left)
+
+```bash
+docker start ingestion-1
+```
+
+Vehicles already streaming on `ingestion-2` stay there; stop `ingestion-2`
+next and the whole fleet migrates back to `ingestion-1`.
 
